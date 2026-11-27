@@ -1,4 +1,4 @@
-// [v1.4.3 作業版 Rev.6] ビューワー重複防止シングルトン起動制御＆モニター・レシート完全同期
+// [稼働Ver 作業版 Rev.7] 新旧ナレッジ要約パーサーの完全互換化（生成AIの罠・教訓4層ハイブリッド美麗表示）
 
 // === タブ1: IDモニター ＆ トークン管理 ===
 function setupCards() {
@@ -1885,25 +1885,63 @@ function highlightSearchText(text, query) {
   return escaped.replace(regex, '<mark class="search-highlight">$1</mark>');
 }
 
+// 🛡️ 新旧ナレッジ要約パーサー（絵文字の有無・3分割/4分割レイアウトを完全自動判定）
 function renderFormattedSummaryBoxes(rawText, query = "") {
   if (!rawText) return `<div class="section-box-content">要約内容がありません。</div>`;
 
-  const purposeMatch = rawText.match(/■\s*セッションの目的([\s\S]*?)(?=■\s*主な決定事項|$)/i);
-  const decisionMatch = rawText.match(/■\s*主な決定事項[^\n]*([\s\S]*?)(?=■\s*(?:💡\s*)?(?:得られたノウハウ|ノウハウ|知見|重要キーワード)|$)/i);
-  const knowhowMatch = rawText.match(/■\s*(?:💡\s*)?(?:得られたノウハウ|ノウハウ|知見|重要キーワード)[^\n]*([\s\S]*?)$/i);
+  // 1. セッションの目的の抽出
+  const purposeMatch = rawText.match(/■\s*(?:🎯\s*)?セッションの目的[^\n]*([\s\S]*?)(?=■\s*(?:🛠️\s*)?主な決定事項|$)/i);
+  
+  // 2. 主な決定事項・コード改修の抽出
+  const decisionMatch = rawText.match(/■\s*(?:🛠️\s*)?主な決定事項[^\n]*([\s\S]*?)(?=■\s*(?:⚠️\s*)?(?:生成AIの癖|ハマった罠)|■\s*(?:💡\s*)?(?:確立した教訓|得られたノウハウ|ノウハウ|知見|重要キーワード)|$)/i);
+  
+  // 3. 生成AIの癖・ハマった罠の抽出（新形式）
+  const trapsMatch = rawText.match(/■\s*(?:⚠️\s*)?(?:生成AIの癖|ハマった罠|落とし穴)[^\n]*([\s\S]*?)(?=■\s*(?:💡\s*)?(?:確立した教訓|成功アプローチ|得られたノウハウ)|$)/i);
+  
+  // 4. 確立した教訓またはノウハウの抽出（新旧両対応）
+  const knowhowMatch = rawText.match(/■\s*(?:💡\s*)?(?:確立した教訓|成功アプローチ|得られたノウハウ|ノウハウ|知見|重要キーワード)[^\n]*([\s\S]*?)$/i);
 
-  if (purposeMatch || decisionMatch || knowhowMatch) {
-    const purposeText = (purposeMatch ? purposeMatch[1] : "").trim();
-    const decisionText = (decisionMatch ? decisionMatch[1] : "").trim();
-    const knowhowText = (knowhowMatch ? knowhowMatch[1] : "").trim();
+  const purposeText = purposeMatch ? purposeMatch[1].trim() : "";
+  const decisionText = decisionMatch ? decisionMatch[1].trim() : "";
+  const trapsText = trapsMatch ? trapsMatch[1].trim() : "";
+  const knowhowText = knowhowMatch ? knowhowMatch[1].trim() : "";
 
+  // 🚀 A. 【新形式：生成AIの罠・教訓特化の4層レイアウト】
+  if (trapsText || (purposeText && decisionText && knowhowText && (rawText.includes("生成AIの癖") || rawText.includes("ハマった罠") || rawText.includes("確立した教訓")))) {
     return `
       ${purposeText ? `
         <div class="knowledge-purpose-box">
           <strong style="color: #38bdf8;">🎯 セッションの目的:</strong> ${highlightSearchText(purposeText, query)}
         </div>
       ` : ''}
-      <div class="knowledge-split-grid">
+      ${decisionText ? `
+        <div class="knowledge-section-box" style="margin-top: 4px;">
+          <div class="section-box-header">🛠️ 主な決定事項・コード改修（または現在発生中の障害）</div>
+          <div class="section-box-content">${highlightSearchText(decisionText, query)}</div>
+        </div>
+      ` : ''}
+      <div class="knowledge-split-grid" style="margin-top: 4px;">
+        <div class="knowledge-section-box" style="border-left: 3px solid #f59e0b; background: #1a1505;">
+          <div class="section-box-header" style="color: #fbbf24;">⚠️ 生成AIの癖・ハマった罠・落とし穴</div>
+          <div class="section-box-content" style="color: #fef08a;">${highlightSearchText(trapsText || '特に記録なし', query)}</div>
+        </div>
+        <div class="knowledge-section-box" style="border-left: 3px solid #10b981; background: #062319;">
+          <div class="section-box-header" style="color: #34d399;">💡 確立した教訓・成功アプローチ（次回への引き継ぎ）</div>
+          <div class="section-box-content" style="color: #a7f3d0;">${highlightSearchText(knowhowText || '特別記録なし', query)}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 📜 B. 【旧形式：目的＋2列（決定事項＋ノウハウ）の3層レイアウト】
+  if (purposeText || decisionText || knowhowText) {
+    return `
+      ${purposeText ? `
+        <div class="knowledge-purpose-box">
+          <strong style="color: #38bdf8;">🎯 セッションの目的:</strong> ${highlightSearchText(purposeText, query)}
+        </div>
+      ` : ''}
+      <div class="knowledge-split-grid" style="margin-top: 4px;">
         <div class="knowledge-section-box">
           <div class="section-box-header">🛠️ 主な決定事項・コード改修</div>
           <div class="section-box-content">${highlightSearchText(decisionText || '特に記録なし', query)}</div>
@@ -1916,6 +1954,7 @@ function renderFormattedSummaryBoxes(rawText, query = "") {
     `;
   }
 
+  // 📝 C. プレーンテキストフォールバック
   return `<div class="knowledge-purpose-box" style="white-space: pre-wrap;">${highlightSearchText(rawText, query)}</div>`;
 }
 
@@ -2034,7 +2073,7 @@ function renderKnowledgeList() {
     };
 
     card.querySelector(".copy-prompt-btn").onclick = () => {
-      const promptToCopy = `あなたはプロのエンジニアです。前回のチャット（${log.title}）から作業を引き継ぎます。\n以下は前回のセッションで決定・実装された要約と知見です。これを前提として開発を続行してください。\n\n---\n${log.summary}\n---`;
+      const promptToCopy = `あなたはプロのエンジニアです。前回のチャット（${log.title}）から作業を引き継ぎます。\n以下は前回のセッションで決定・実装された要約、生成AIの罠、および確立した教訓です。これを前提として開発を続行してください。\n\n---\n${log.summary}\n---`;
       navigator.clipboard.writeText(promptToCopy).then(() => {
         alert("✅ 最新の引継ぎ用プロンプトをクリップボードにコピーしました！\n新しいAI Studioのチャットに貼り付けてそのまま作業を再開できます。");
       });
