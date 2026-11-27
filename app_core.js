@@ -1,4 +1,4 @@
-// [作業版 Rev.8] manifestバージョン動的取得化＆Gemini API 30秒/60秒フォールバック通信基盤の統合
+// [稼働Ver 作業版 Rev.9] セーブモーダルのプッシュボタン先行実行インターロック（AI要約完了まで物理ロック）実装
 
 // 🛡️ 代表ファイル(manifest.json)からバージョンを唯一無二の真実として動的取得
 function getManifestVersion() {
@@ -1509,6 +1509,16 @@ function openSaveModal(prog, plan = null) {
   document.getElementById("changeSummaryArea").value = "";
   document.getElementById("statusBanner").classList.remove("active");
   document.getElementById("reGenerateSummaryBtn").style.display = "none";
+
+  // 🛡️ 初期状態ではファイル未選択のためプッシュボタンを物理ロック
+  const executeBtn = document.getElementById("executePushBtn");
+  if (executeBtn) {
+    executeBtn.disabled = true;
+    executeBtn.style.opacity = "0.5";
+    executeBtn.style.cursor = "not-allowed";
+    executeBtn.innerText = "📁 ファイルを選択してください";
+  }
+
   document.getElementById("saveModalOverlay").classList.add("active");
 }
 
@@ -1517,6 +1527,15 @@ async function handleSelectedFiles(fileList) {
   loadedLocalFiles = [];
   const listEl = document.getElementById("selectedFilesList");
   listEl.innerHTML = "";
+
+  // 🛡️ ファイル読み込み・要約生成中はプッシュボタンを先行実行ロック
+  const executeBtn = document.getElementById("executePushBtn");
+  if (executeBtn) {
+    executeBtn.disabled = true;
+    executeBtn.style.opacity = "0.5";
+    executeBtn.style.cursor = "not-allowed";
+    executeBtn.innerText = "⏳ 変更概要をAI解析中...";
+  }
 
   const binaryExtensions = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.mp3', '.wav', '.ogg', '.m4a', '.zip', '.pdf'];
   const filesArray = Array.from(fileList);
@@ -1563,14 +1582,29 @@ function readFileAsBase64(file) {
 
 async function analyzeDiffAndGenerateSummary() {
   const banner = document.getElementById("statusBanner");
+  const executeBtn = document.getElementById("executePushBtn");
+
   banner.className = "status-banner active";
   banner.innerText = `⏳ 前回コードを確認し、差分を自動要約中... (30秒/60秒フォールバック搭載)`;
+
+  if (executeBtn) {
+    executeBtn.disabled = true;
+    executeBtn.style.opacity = "0.5";
+    executeBtn.style.cursor = "not-allowed";
+    executeBtn.innerText = "⏳ 変更概要をAI解析中...";
+  }
 
   const repo = document.getElementById("modalRepoInput").value.trim();
   const relVersion = document.getElementById("modalReleaseVersionInput").value.trim() || getManifestVersion();
 
   if (!apiConfig.githubToken || !repo) {
     banner.innerText = "⚠️ 上の入力欄に「対象リポジトリ名」、設定タブに「GitHubトークン」を入力してください。";
+    if (executeBtn) {
+      executeBtn.disabled = false;
+      executeBtn.style.opacity = "1";
+      executeBtn.style.cursor = "pointer";
+      executeBtn.innerText = "🚀 この内容でGitHubへプッシュ";
+    }
     return;
   }
 
@@ -1612,9 +1646,24 @@ async function analyzeDiffAndGenerateSummary() {
 
     banner.innerText = "✅ 差分解析と要約ドラフトの作成が完了しました！内容を確認・微調整してください。";
     document.getElementById("reGenerateSummaryBtn").style.display = "inline-block";
+
+    // 🚀 解析・要約が完了したため、ここで初めてプッシュボタンを物理活性化
+    if (executeBtn) {
+      executeBtn.disabled = false;
+      executeBtn.style.opacity = "1";
+      executeBtn.style.cursor = "pointer";
+      executeBtn.innerText = "🚀 この内容でGitHubへプッシュ";
+    }
   } catch (err) {
     console.error(err);
     banner.innerText = `⚠️ 差分解析中にエラーが発生しました: ${err.message}`;
+    // エラー時でも手動でメッセージを入力してプッシュできるようボタンを解除
+    if (executeBtn) {
+      executeBtn.disabled = false;
+      executeBtn.style.opacity = "1";
+      executeBtn.style.cursor = "pointer";
+      executeBtn.innerText = "🚀 この内容でGitHubへプッシュ";
+    }
   }
 }
 
