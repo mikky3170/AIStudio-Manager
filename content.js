@@ -1,4 +1,4 @@
-// [作業版 Rev.3] AI Studioナレッジ要約の30秒/60秒フォールバック通信基盤の完全適用
+// [稼働Ver 作業版 Rev.5] コードの安全テキスト圧縮強化＆中盤対話完全保持＆人間とAIの対話ドラマ特化プロンプトへの根本治療
 // AI Studio 開発ナレッジ自動要約＆同期エンジン
 // （手繰り寄せ型巻き戻し ＆ 全会話走査 ＆ 30万tk肥大化警告 ＆ 動的アカウント判定 ＆ 拡張更新時自己停止ガード ＆ 30秒/60秒フォールバック搭載）
 
@@ -187,21 +187,81 @@ scanTimerId = setInterval(scanAndSend, 3000);
 
 const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
+// 🛡️ テキストレベルでの安全コード圧縮エンジン（DOM要素をいじらず、生コードの巨塊だけをスマートにシュリンク）
 function compressCodeBlocks(text) {
-  return text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (match, lang, code) => {
+  if (!text) return "";
+
+  // 1. マークダウンのコードブロック（```）の圧縮
+  let result = text.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, (match, lang, code) => {
     const lines = code.trim().split("\n");
     if (lines.length <= 6) return match;
     const firstLine = lines[0].substring(0, 70);
     const lastLine = lines[lines.length - 1].substring(0, 70);
-    return `\`\`\`${lang}\n${firstLine}\n// ... [コード省略: 計 ${lines.length} 行] ...\n${lastLine}\n\`\`\``;
+    return `\`\`\`${lang}\n${firstLine}\n// ... [コードブロック省略: 計 ${lines.length} 行] ...\n${lastLine}\n\`\`\``;
   });
+
+  // 2. マークダウンなしで生のまま回収された「連続する長大コード行」のテキスト圧縮
+  // （インデントされた行や中括弧、記号が12行以上続くブロックを自動検出して圧縮し、会話テキストを保護）
+  const lines = result.split("\n");
+  const condensed = [];
+  let inCodeChunk = false;
+  let codeChunkLines = [];
+
+  function isCodeLikeLine(line) {
+    const trimmed = line.trim();
+    if (!trimmed) return true; // 空行はコードの一部とみなす
+    // JavaScript/HTML/CSS特有の記号パターン
+    if (/^(import|export|const|let|var|function|class|if|else|for|while|switch|case|return|async|await|try|catch|finally)\b/.test(trimmed)) return true;
+    if (/[{};><=\[\]\(\)]/.test(trimmed) && !/[。、！？]$/.test(trimmed)) return true;
+    if (/^\s{2,}/.test(line)) return true; // 2スペース以上のインデント
+    if (/^(<[a-zA-Z0-9_-]+|<\/[a-zA-Z0-9_-]+|\/\*|\*|\/\/)/.test(trimmed)) return true;
+    return false;
+  }
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (isCodeLikeLine(line)) {
+      codeChunkLines.push(line);
+      if (codeChunkLines.length >= 12) {
+        inCodeChunk = true;
+      }
+    } else {
+      if (inCodeChunk && codeChunkLines.length >= 12) {
+        condensed.push(codeChunkLines[0].substring(0, 70));
+        condensed.push(`// ... [長大コードテキスト省略: 計 ${codeChunkLines.length} 行] ...`);
+        condensed.push(codeChunkLines[codeChunkLines.length - 1].substring(0, 70));
+      } else {
+        condensed.push(...codeChunkLines);
+      }
+      inCodeChunk = false;
+      codeChunkLines = [];
+      condensed.push(line);
+    }
+  }
+
+  if (inCodeChunk && codeChunkLines.length >= 12) {
+    condensed.push(codeChunkLines[0].substring(0, 70));
+    condensed.push(`// ... [長大コードテキスト省略: 計 ${codeChunkLines.length} 行] ...`);
+    condensed.push(codeChunkLines[codeChunkLines.length - 1].substring(0, 70));
+  } else {
+    condensed.push(...codeChunkLines);
+  }
+
+  return condensed.join("\n");
 }
 
+// 🛡️ 中盤の深い議論（人間のPM判断・方針転換）を絶対にゴミ箱に捨てない3層サンプラー
 function smartSampleContext(fullText, maxChars = 38000) {
   if (fullText.length <= maxChars) return fullText;
-  const headChars = Math.floor(maxChars * 0.3);
-  const tailChars = Math.floor(maxChars * 0.7);
-  return `${fullText.substring(0, headChars)}\n\n...（中略: 途中経過ログ ${fullText.length - maxChars} 文字を圧縮）...\n\n${fullText.substring(fullText.length - tailChars)}`;
+
+  // 会話全体を均等に俯瞰できるよう、先頭30%（目的）、中盤35%（議論・方針転換）、終盤35%（決定）でサンプリング
+  const headChars = Math.floor(maxChars * 0.30);
+  const midChars = Math.floor(maxChars * 0.35);
+  const tailChars = Math.floor(maxChars * 0.35);
+
+  const midStart = Math.floor((fullText.length - midChars) / 2);
+
+  return `${fullText.substring(0, headChars)}\n\n...（中略: コード省略・中盤へ移行）...\n\n${fullText.substring(midStart, midStart + midChars)}\n\n...（中略: コード省略・終盤へ移行）...\n\n${fullText.substring(fullText.length - tailChars)}`;
 }
 
 async function rewindToTopByHand(updateProgress) {
@@ -352,26 +412,34 @@ async function requestGeminiApiWithFallback(apiKey, promptText) {
   }
 }
 
+// 🧠 人間とAIの対話ドラマ・意思決定プロセス特化型 要約プロンプト
 async function callGeminiForKnowledgeSummary(chatContext, apiConfig) {
-  const prompt = `あなたはプロのソフトウェアエンジニア兼ナレッジマネージャーです。
-以下に提供する【セッション全体の全会話ログ】を最初から最後までしっかりと読み解き、後から検索して見返しやすい【開発ナレッジカード】を作成してください。
+  const prompt = `あなたはプロのシニアソフトウェアエンジニア兼プロジェクトマネージャーです。
+以下に提供する【開発者とAIのアジャイル対話ログ】を最初から最後まで時系列でしっかりと読み解き、後から新チャットへ引き継ぐ際や振り返る際に最も価値の高い【開発ナレッジ・意思決定教訓カード】を作成してください。
 
-【厳格な指示】
-直近の最後のやり取りだけに偏らず、このチャット全体を通して行われた【最初に取り組んだ目的・前半の議論】、【中盤の改修や試行錯誤】、【最終的な決定事項や得られたノウハウ】を、時系列の流れに沿って漏れなく網羅してください。
+【最重要：読み解き方の絶対ルール（コードの完全読み飛ばし）】
+1. ログの中には長大なプログラムコードが含まれていますが、コードの中身は一切無視し、1文字も読まずに読み飛ばしてください。
+2. あなたが着目すべきは、コードの前後で行われている「ユーザーの発言」と「アシスタントの返答・提案・方針」という【日本語の対話部分のみ】です。
+3. プログラム言語の文法や技術解説（正規表現の書き方、CSSの当て方、関数名やイベント仕様など）の解説をする行為は固く禁じます。
+4. 書くべきは、「ユーザーが何に疑問を抱き、AIがどこで的外れ・見落としの提案をし、人間がどう手綱を握って方針転換したか」という【対話のドラマとマネジメント判断】のみです。
 
 【厳格な出力フォーマット】
-以下の3つの見出し（■）を使って、日本語のプレーンテキストで箇条書きで出力してください。Markdownの太字記号（**）や装飾記号は最小限にしてください。
+以下の4つの見出し（■）を使って、日本語のプレーンテキストで箇条書きで出力してください。Markdownの太字記号（**）や装飾記号は最小限にしてください。
 
 ■ セッションの目的
-（このチャット全体で何を開発・検討しようとしたかを1〜2行で簡潔に）
+（このチャット全体で何を検討・開発・改善しようとしたかを1〜2行で簡潔に）
 
-■ 主な決定事項・コード改修
-・（セッション全体で決定した仕様や、実装・修正した重要ポイントを時系列順に箇条書きで3〜5行）
+■ 🛠️ 主な決定事項・コード改修（または現在発生中の障害）
+・（セッション全体で最終的に決定した方針や、実装・修正した重要ポイントを時系列順に2〜4行）
+・（途中で新チャットへ引き継ぐ場合：現在どこまで進み、何が未解決で詰まっているかを2〜4行）
 
-■ 💡 得られたノウハウ・知見・重要キーワード
-・（会話全体の中で出た開発のコツ、解決策、後から検索したくなるキーワードを箇条書きで3〜5行）
+■ ⚠️ 生成AIの癖・ハマった罠・落とし穴
+・（AIが仕様や前提を見落として頓珍漢な提案をした箇所、人間が近視眼的な機能増設の罠に気づいてブレーキをかけた点、ハルシネーションや指示の誤解など、AIとの対話で苦労したリアルな罠を2〜4行）
 
-【セッション全体の全会話ログ】
+■ 💡 確立した教訓・成功アプローチ（次回への引き継ぎ）
+・（例外をシステムで無理に作らず運用で割り切る判断、AIへの手綱の握り方、新チャットに引き継ぐ際の必須注意点を2〜4行）
+
+【セッション全体の全対話ログ】
 ${chatContext}
 `;
 
@@ -379,19 +447,25 @@ ${chatContext}
 }
 
 function validateSummaryCompleteness(text) {
-  if (!text || text.length < 150) return false;
+  if (!text || text.length < 120) return false;
 
   const hasPurpose = text.includes("■ セッションの目的");
-  const hasDecision = text.includes("■ 主な決定事項");
-  const hasKnowhow = text.includes("■ 得られたノウハウ") || text.includes("■ 💡 得られたノウハウ");
+  const hasDecision = text.includes("■ 主な決定事項") || text.includes("■ 🛠️ 主な決定事項");
+  const hasTrapsOrKnowhow = (
+    text.includes("■ ⚠️ 生成AIの癖") ||
+    text.includes("■ 生成AIの癖") ||
+    text.includes("■ 得られたノウハウ") ||
+    text.includes("■ 💡 確立した教訓") ||
+    text.includes("■ 確立した教訓")
+  );
 
-  if (!hasPurpose || !hasDecision || !hasKnowhow) return false;
+  if (!hasPurpose || !hasDecision || !hasTrapsOrKnowhow) return false;
 
   const trimmed = text.trim();
   if (trimmed.endsWith("、") || trimmed.endsWith(",")) return false;
 
-  const decisionPart = text.split(/■\s*主な決定事項[^\n]*/i)[1] || "";
-  if (decisionPart.trim().length < 20) return false;
+  const decisionPart = text.split(/■\s*(?:🛠️\s*)?主な決定事項[^\n]*([\s\S]*?)(?=■|$)/i)[1] || "";
+  if (decisionPart.trim().length < 15) return false;
 
   return true;
 }
